@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -72,6 +73,12 @@ fun TelaPrincipal() {
     var status by remember { mutableStateOf("") }
     var rodando by remember { mutableStateOf(false) }
     val log = remember { mutableStateListOf<String>() }
+    var modo by remember { mutableStateOf(Modo.NENHUM) }
+
+    // Detecta root/Shizuku fora da thread principal (o 'su' pode demorar)
+    LaunchedEffect(shizuku) {
+        modo = withContext(Dispatchers.IO) { ShellRunner.modoDisponivel(shizuku) }
+    }
 
     // Atualiza o estado quando o usuário responde ao pedido de permissão do Shizuku
     DisposableEffect(Unit) {
@@ -104,7 +111,11 @@ fun TelaPrincipal() {
 
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         Text(
-            text = "Shizuku: " + if (shizuku) "ativo" else "inativo ou sem permissão",
+            text = "Acesso: " + when (modo) {
+                Modo.ROOT -> "root"
+                Modo.SHIZUKU -> "Shizuku"
+                Modo.NENHUM -> "nenhum (instale o Shizuku ou use root)"
+            },
             style = MaterialTheme.typography.bodyMedium
         )
 
@@ -172,11 +183,12 @@ fun TelaPrincipal() {
         if (status.isNotEmpty()) Text(status)
 
         Button(
-            enabled = shizuku && !rodando && selecionados.isNotEmpty() && destino.isNotBlank(),
+            enabled = modo != Modo.NENHUM && !rodando && selecionados.isNotEmpty() && destino.isNotBlank(),
             onClick = {
                 val alvo = selecionados.toList()
                 val op = opcoes
                 val dest = destino.trim()
+                val modoAtual = modo
                 scope.launch {
                     rodando = true
                     progresso = 0f
@@ -184,7 +196,7 @@ fun TelaPrincipal() {
                     alvo.forEachIndexed { i, pacote ->
                         status = "Copiando $pacote (${i + 1}/${alvo.size})"
                         val resultado = withContext(Dispatchers.IO) {
-                            BackupService.fazerBackup(pacote, dest, op)
+                            BackupService.fazerBackup(pacote, dest, op, modoAtual)
                         }
                         log.add(resultado)
                         progresso = (i + 1f) / alvo.size
